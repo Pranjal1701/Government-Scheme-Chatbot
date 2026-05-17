@@ -1,0 +1,15 @@
+streamlit
+numpy
+transformers
+sentence-transformers
+SpeechRecognition
+pyaudio
+gTTS
+pydub
+langdetect
+deep-translator
+faiss-cpu
+groq
+python-dotenv
+python-telegram-bot>=22,<23
+plotly

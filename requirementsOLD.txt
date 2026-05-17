@@ -1,0 +1,9 @@
+streamlit
+numpy
+transformers
+sentence-transformers
+langchain
+faiss-cpu
+pypdf
+deep-translator
+langdetect

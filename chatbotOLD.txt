@@ -1,0 +1,96 @@
+"""
+Main chatbot class that integrates all components
+"""
+import streamlit as st
+from components.rag_system import RAGSystem
+#from components.speech_handler import SpeechHandler                                  SPEECH
+from components.language_handler import LanguageHandler
+from config.settings import COMMON_PHRASES
+
+class GovernmentChatbot:
+    """Main chatbot class for government schemes assistance"""
+    
+    def __init__(self):
+        self.rag_system = RAGSystem()
+        #self.speech_handler = SpeechHandler()                                        SPEECH
+        self.language_handler = LanguageHandler()
+        
+    def process_query(self, query, language='hi'):
+        """Process user query and generate response"""
+        try:
+            # Detect language if not specified
+            if not language:
+                language = self.language_handler.detect_language(query)
+            
+            # Translate query to Hindi for better search (our knowledge base is in Hindi)
+            search_query = query
+            if language != 'hi':
+                search_query = self.language_handler.translate_text(query, 'hi', language)
+            
+            # Search for relevant schemes
+            relevant_schemes = self.rag_system.search(search_query, top_k=3)
+            
+            # Generate response
+            response = self.rag_system.generate_response(search_query, relevant_schemes)
+            
+            # Translate response back to user's language if needed
+            if language != 'hi':
+                response = self.language_handler.translate_text(response, language, 'hi')
+            
+            # Format for rural users
+            response = self.language_handler.format_response_for_rural_users(response, language)
+            
+            return response
+            
+        except Exception as e:
+            error_msg = COMMON_PHRASES.get(language, COMMON_PHRASES['hi'])['error']
+            st.error(f"Chatbot error: {str(e)}")
+            return error_msg
+    
+#    def process_voice_query(self, language='hi'):
+#        """Process voice input query"""
+#        try:
+            # Get speech recognition language code
+#            speech_lang = self.speech_handler.get_language_code(language)                  SPEECH
+            
+            # Convert speech to text
+#            query = self.speech_handler.speech_to_text(speech_lang)
+            
+#           if query and not query.startswith("Error"):
+                # Process the query
+#                response = self.process_query(query, language)
+#                return query, response
+#            else:
+#                return None, query  # Error message
+                
+#        except Exception as e:
+#            error_msg = COMMON_PHRASES.get(language, COMMON_PHRASES['hi'])['error']
+#            return None, error_msg
+    
+    def get_greeting(self, language='hi'):
+        """Get greeting message in specified language"""
+        return COMMON_PHRASES.get(language, COMMON_PHRASES['hi'])['greeting']
+    
+    def get_scheme_categories(self):
+        """Get list of scheme categories"""
+        return self.rag_system.get_scheme_by_category
+    
+    def suggest_questions(self, language='hi'):
+        """Suggest common questions users might ask"""
+        suggestions = {
+            'hi': [
+                "किसानों के लिए क्या योजनाएं हैं?",
+                "रोजगार के लिए कौन सी योजना है?",
+                "स्वास्थ्य बीमा कैसे मिलेगा?",
+                "घर बनाने के लिए सहायता कैसे मिलेगी?",
+                "महिलाओं के लिए कौन सी योजनाएं हैं?"
+            ],
+            'en': [
+                "What schemes are available for farmers?",
+                "Which employment schemes can I apply for?",
+                "How to get health insurance?",
+                "How to get assistance for house construction?",
+                "What schemes are available for women?"
+            ]
+        }
+        return suggestions.get(language, suggestions['hi'])

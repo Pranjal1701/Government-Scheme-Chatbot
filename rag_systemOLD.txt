@@ -1,0 +1,165 @@
+"""
+RAG (Retrieval-Augmented Generation) system for government schemes knowledge
+"""
+import json
+import numpy as np
+import faiss
+from pathlib import Path
+import streamlit as st
+from config.model_config import model_manager
+
+class RAGSystem:
+    """Handles retrieval and generation for government schemes knowledge"""
+    
+    def __init__(self):
+        self.knowledge_base = []
+        self.embeddings = None
+        self.index = None
+        self.embedding_model = None
+        self._initialize()
+    
+    def _initialize(self):
+        """Initialize the RAG system"""
+        try:
+            # Load embedding model
+            self.embedding_model = model_manager.get_model('embedding_model')
+            
+            # Load knowledge base                                     
+            self._load_knowledge_base()
+            
+            # Create vector index
+            self._create_index()
+            
+        except Exception as e:
+            st.error(f"Error initializing RAG system: {str(e)}")
+    
+
+    def _load_knowledge_base(self):
+        """Load government schemes knowledge base"""
+        # Sample government schemes data
+        self.knowledge_base = [
+            {
+                "scheme": "प्रधानमंत्री किसान सम्मान निधि (PM-KISAN)",
+                "description": "यह योजना छोटे और सीमांत किसानों को आर्थिक सहायता प्रदान करती है। इसके तहत प्रति वर्ष 6000 रुपये की राशि तीन किस्तों में दी जाती है।",
+                "eligibility": "2 हेक्टेयर तक की खेती वाले किसान",
+                "benefits": "वार्षिक 6000 रुपये",
+                "application": "PM-KISAN पोर्टल या CSC केंद्र पर आवेदन करें",
+                "category": "agriculture",
+                "keywords": ["किसान", "farmer", "agriculture", "कृषि", "पीएम किसान"]
+            },
+            {
+                "scheme": "महात्मा गांधी राष्ट्रीय ग्रामीण रोजगार गारंटी अधिनियम (MGNREGA)",
+                "description": "यह योजना ग्रामीण परिवारों को प्रति वर्ष कम से कम 100 दिन का रोजगार गारंटी देती है।",
+                "eligibility": "18 वर्ष या अधिक आयु के ग्रामीण व्यक्ति",
+                "benefits": "100 दिन गारंटीशुदा रोजगार",
+                "application": "ग्राम पंचायत में जॉब कार्ड के लिए आवेदन करें",
+                "category": "employment",
+                "keywords": ["रोजगार", "employment", "job", "nrega", "मनरेगा", "काम"]
+            },
+            {
+                "scheme": "आयुष्मान भारत प्रधानमंत्री जन आरोग्य योजना (AB-PMJAY)",
+                "description": "यह योजना गरीब परिवारों को 5 लाख रुपये तक का मुफ्त इलाज प्रदान करती है।",
+                "eligibility": "SECC 2011 के अनुसार पात्र परिवार",
+                "benefits": "प्रति परिवार 5 लाख रुपये का स्वास्थ्य बीमा",
+                "application": "CSC केंद्र या अस्पताल में आयुष्मान कार्ड बनवाएं",
+                "category": "health",
+                "keywords": ["स्वास्थ्य", "health", "hospital", "इलाज", "आयुष्मान", "बीमारी"]
+            },
+            {
+                "scheme": "प्रधानमंत्री आवास योजना (PMAY)",
+                "description": "यह योजना गरीब परिवारों को पक्का घर उपलब्ध कराने के लिए आर्थिक सहायता प्रदान करती है।",
+                "eligibility": "EWS, LIG, MIG श्रेणी के परिवार",
+                "benefits": "1.20 लाख से 2.67 लाख रुपये की सब्सिडी",
+                "application": "PMAY की आधिकारिक वेबसाइट पर आवेदन करें",
+                "category": "housing",
+                "keywords": ["घर", "house", "housing", "आवास", "मकान"]
+            },
+            {
+                "scheme": "बेटी बचाओ बेटी पढ़ाओ (BBBP)",
+                "description": "यह योजना बालिकाओं की सुरक्षा और शिक्षा के लिए शुरू की गई है।",
+                "eligibility": "सभी बालिकाएं",
+                "benefits": "शिक्षा और सुरक्षा में सुधार",
+                "application": "स्थानीय प्राधिकरण से संपर्क करें",
+                "category": "women",
+                "keywords": ["बेटी", "girl", "education", "शिक्षा", "महिला"]
+            }
+        ]
+    
+    def _create_index(self):
+        """Create FAISS index for semantic search"""
+        if not self.knowledge_base:
+            return
+        
+        try:
+            # Create embeddings for all schemes
+            texts = [f"{item['scheme']} {item['description']} {' '.join(item['keywords'])}" 
+                    for item in self.knowledge_base]
+            
+            if self.embedding_model:
+                embeddings = self.embedding_model.encode(texts)
+                self.embeddings = np.array(embeddings)
+                
+                # Create FAISS index
+                dimension = self.embeddings.shape[1]
+                self.index = faiss.IndexFlatIP(dimension)
+                
+                # Normalize embeddings for cosine similarity
+                faiss.normalize_L2(self.embeddings)
+                self.index.add(self.embeddings)
+                
+        except Exception as e:
+            st.error(f"Error creating search index: {str(e)}")
+    
+    def search(self, query, top_k=3):
+        """Search for relevant schemes based on query"""
+        if not self.index or not self.embedding_model:
+            return []
+        
+        try:
+            # Encode query
+            query_embedding = self.embedding_model.encode([query])
+            query_embedding = np.array(query_embedding)
+            faiss.normalize_L2(query_embedding)
+            
+            # Search
+            scores, indices = self.index.search(query_embedding, top_k)
+            
+            # Return results
+            results = []
+            for i, idx in enumerate(indices[0]):
+                if scores[0][i] > 0.1:  # Threshold for relevance
+                    results.append({
+                        'scheme': self.knowledge_base[idx],
+                        'score': float(scores[0][i])
+                    })
+            
+            return results
+            
+        except Exception as e:
+            st.error(f"Error searching schemes: {str(e)}")
+            return []
+    
+    def get_scheme_by_category(self, category):
+        """Get schemes by category"""
+        return [scheme for scheme in self.knowledge_base 
+                if scheme['category'] == category]
+    
+    def generate_response(self, query, context_schemes):
+        """Generate humanized response based on retrieved schemes"""
+        if not context_schemes:
+            return "मुझे खुशी होगी अगर आप अपना सवाल और स्पष्ट तरीके से पूछें। आप सरकारी योजनाओं के बारे में पूछ सकते हैं जैसे किसान योजना, रोजगार योजना, स्वास्थ्य योजना आदि।"
+        
+        # Create a comprehensive response
+        response = "आपके सवाल के आधार पर, मैं आपको निम्नलिखित सरकारी योजनाओं की जानकारी दे रहा हूं:\n\n"
+        
+        for i, scheme_data in enumerate(context_schemes[:2], 1):
+            scheme = scheme_data['scheme']
+            response += f"{i}. **{scheme['scheme']}**\n"
+            response += f"   📝 {scheme['description']}\n"
+            response += f"   ✅ पात्रता: {scheme['eligibility']}\n"
+            response += f"   💰 लाभ: {scheme['benefits']}\n"
+            response += f"   📋 आवेदन: {scheme['application']}\n\n"
+        
+        response += "अगर आपको और जानकारी चाहिए या कोई और सवाल है तो कृपया पूछें। मैं आपकी मदद करने के लिए यहां हूं!"
+        
+        return response
